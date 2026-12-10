@@ -1,0 +1,6 @@
+{
+  "name": "Ghaza Academy — Official Futsal Club & Academy",
+  "description": "Website resmi tim dan akademi futsal Ghaza Academy. Attitude is Everything — informasi profil tim, jadwal pertandingan, galeri, merchandise store, sponsorship, dan dashboard admin.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
