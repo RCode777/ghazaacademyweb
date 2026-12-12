@@ -3750,6 +3750,35 @@
         </div>
 
         <div
+          id="adminSeedBanner"
+          class="surface-card hidden-view"
+          style="
+            margin-bottom: 18px;
+            border-color: rgba(241, 198, 42, 0.55);
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 16px;
+            flex-wrap: wrap;
+          ">
+          <div>
+            <strong style="display: block; margin-bottom: 4px"
+              >Database Cloud Firestore Belum Diisi Data Awal</strong
+            >
+            <span style="font-size: 0.88rem; color: var(--text-secondary)">
+              Simpan data bawaan Ghaza Academy (jadwal, pelatih, galeri, sponsor,
+              merchandise, prestasi) ke Firestore agar dapat diedit dan dihapus.
+            </span>
+          </div>
+          <button
+            type="button"
+            id="seedFirestoreBtn"
+            class="btn btn-primary btn-sm">
+            Simpan Data Bawaan ke Firestore
+          </button>
+        </div>
+
+        <div
           id="adminErrorBanner"
           class="form-feedback error"
           role="alert"
@@ -4692,79 +4721,23 @@
           style="
             font-size: 0.9rem;
             color: var(--text-secondary);
-            margin: 0 0 16px;
+            margin: 0 0 18px;
           ">
-          Autentikasi server diperlukan untuk mengelola jadwal, pelatih, galeri,
-          dan katalog merchandise Ghaza Academy.
+          Masuk menggunakan akun Google resmi pengurus Ghaza Academy untuk
+          mengelola data Firestore secara aman di cloud.
         </p>
 
-        <!-- Form Login (saat password sudah dikonfigurasi di server/.env) -->
-        <form id="adminLoginForm">
-          <div class="form-field" style="margin-bottom: 14px">
-            <label class="form-label" for="adminPasswordInput"
-              >Password Pengurus</label
-            >
-            <input
-              id="adminPasswordInput"
-              class="form-control"
-              type="password"
-              autocomplete="current-password"
-              placeholder="Masukkan password admin"
-              required />
-          </div>
-          <div
-            id="loginErrorBox"
-            class="form-feedback error"
-            style="margin-bottom: 12px"></div>
-          <button
-            type="submit"
-            id="adminLoginSubmitBtn"
-            class="btn btn-primary"
-            style="width: 100%">
-            Masuk Dashboard Admin
-          </button>
-        </form>
-
-        <!-- Form Setup Pertama Kali (hanya tampil jika ADMIN_PASSWORD belum diset dan belum ada hash di SQLite) -->
-        <form id="adminSetupForm" class="hidden-view">
-          <div class="form-field" style="margin-bottom: 12px">
-            <label class="form-label" for="setupPasswordInput"
-              >Buat Password Admin Baru (Min. 8 karakter)</label
-            >
-            <input
-              id="setupPasswordInput"
-              class="form-control"
-              type="password"
-              autocomplete="new-password"
-              minlength="8"
-              placeholder="Minimal 8 karakter"
-              required />
-          </div>
-          <div class="form-field" style="margin-bottom: 14px">
-            <label class="form-label" for="setupConfirmInput"
-              >Konfirmasi Password</label
-            >
-            <input
-              id="setupConfirmInput"
-              class="form-control"
-              type="password"
-              autocomplete="new-password"
-              minlength="8"
-              placeholder="Ulangi password baru"
-              required />
-          </div>
-          <div
-            id="setupErrorBox"
-            class="form-feedback error"
-            style="margin-bottom: 12px"></div>
-          <button
-            type="submit"
-            id="adminSetupSubmitBtn"
-            class="btn btn-primary"
-            style="width: 100%">
-            Simpan Password &amp; Masuk
-          </button>
-        </form>
+        <div
+          id="loginErrorBox"
+          class="form-feedback error"
+          style="margin-bottom: 14px"></div>
+        <button
+          type="button"
+          id="googleAdminLoginBtn"
+          class="btn btn-primary"
+          style="width: 100%; justify-content: center; gap: 10px">
+          Masuk dengan Akun Google Admin
+        </button>
       </div>
     </div>
 
@@ -4942,18 +4915,32 @@
       aria-live="polite"
       aria-atomic="true"></div>
 
+    <script type="module" src="/src/firebaseAcademyService.ts"></script>
     <script>
       (function () {
         "use strict";
 
         var BASE_PAGE_TITLE = "Ghaza Academy | Attitude is Everything";
         var THEME_KEY = "ghaza_theme";
-        // Token sesi disimpan eksklusif di memori JS (tidak pernah di localStorage/sessionStorage atau source code)
-        var adminToken = "";
-        var notifAbortCtrl = null;
-        var notifReconnectTimer = null;
+        var notifUnsubscribe = null;
+
+        function whenFirebaseReady() {
+          if (window.ghazaFirebase) {
+            return Promise.resolve(window.ghazaFirebase);
+          }
+          return new Promise(function (resolve) {
+            window.addEventListener(
+              "ghaza:firebase-ready",
+              function onReady() {
+                window.removeEventListener("ghaza:firebase-ready", onReady);
+                resolve(window.ghazaFirebase);
+              },
+            );
+          });
+        }
 
         var state = {
+          seeded: true,
           schedules: [],
           scheduleTypes: ["Turnamen", "Latihan", "Agenda 2027"],
           selectedScheduleIds: [],
@@ -4972,7 +4959,7 @@
           adminScheduleFilter: "all",
           merchFilter: "all",
           cart: [],
-          authMode: "env",
+          adminEmail: "",
         };
 
         // ==================== SAFE HELPERS (ANTI-XSS & SAFE URL) ====================
@@ -5333,88 +5320,56 @@
           return svg;
         }
 
-        // ==================== API HELPER ====================
-        function apiRequest(url, options) {
-          var opts = options || {};
-          var headers = Object.assign(
-            { "Content-Type": "application/json" },
-            opts.headers || {},
-          );
-          if (adminToken) {
-            headers["Authorization"] = "Bearer " + adminToken;
+        // ==================== FIREBASE DATA LOADER ====================
+        function applyLoadedData(data) {
+          state.seeded = data.seeded !== false;
+          state.playersCount = Number(data.playersCount) || 42;
+          state.scheduleTypes =
+            Array.isArray(data.scheduleTypes) && data.scheduleTypes.length
+              ? data.scheduleTypes
+              : ["Turnamen", "Latihan", "Agenda 2027"];
+          state.schedules = Array.isArray(data.schedules)
+            ? data.schedules
+            : [];
+          state.coaches = Array.isArray(data.coaches) ? data.coaches : [];
+          state.gallery = Array.isArray(data.gallery) ? data.gallery : [];
+          state.sponsors = Array.isArray(data.sponsors) ? data.sponsors : [];
+          state.merch = Array.isArray(data.merch) ? data.merch : [];
+          state.achievements = Array.isArray(data.achievements)
+            ? data.achievements
+            : [];
+          if (Array.isArray(data.messages)) {
+            state.messages = data.messages;
           }
-          return fetch(url, {
-            method: opts.method || "GET",
-            headers: headers,
-            body: opts.body ? JSON.stringify(opts.body) : undefined,
-          }).then(function (res) {
-            return res
-              .json()
-              .catch(function () {
-                return {};
-              })
-              .then(function (data) {
-                if (!res.ok) {
-                  if (res.status === 401 && adminToken) {
-                    adminToken = "";
-                  }
-                  throw new Error(
-                    data.error || "Terjadi kesalahan pada server.",
-                  );
-                }
-                return data;
-              });
-          });
         }
 
         function fetchPublicData() {
-          return apiRequest("/api/public/data").then(function (data) {
-            state.playersCount = Number(data.playersCount) || 42;
-            state.scheduleTypes =
-              Array.isArray(data.scheduleTypes) && data.scheduleTypes.length
-                ? data.scheduleTypes
-                : ["Turnamen", "Latihan", "Agenda 2027"];
-            state.schedules = Array.isArray(data.schedules)
-              ? data.schedules
-              : [];
-            state.coaches = Array.isArray(data.coaches) ? data.coaches : [];
-            state.gallery = Array.isArray(data.gallery) ? data.gallery : [];
-            state.sponsors = Array.isArray(data.sponsors) ? data.sponsors : [];
-            state.merch = Array.isArray(data.merch) ? data.merch : [];
-            state.achievements = Array.isArray(data.achievements)
-              ? data.achievements
-              : [];
-            renderScheduleTypeUI();
-            renderPublicAchievements();
-            renderPublicCoaches();
-            renderPublicGallery();
-            renderPublicSchedules();
-            renderPublicMerch();
-            renderPublicSponsors();
-          });
+          return whenFirebaseReady()
+            .then(function (fb) {
+              return fb.fetchPublicData();
+            })
+            .then(function (data) {
+              applyLoadedData(data);
+              renderScheduleTypeUI();
+              renderPublicAchievements();
+              renderPublicCoaches();
+              renderPublicGallery();
+              renderPublicSchedules();
+              renderPublicMerch();
+              renderPublicSponsors();
+            });
         }
 
         function fetchAdminData() {
-          return apiRequest("/api/admin/data").then(function (data) {
-            state.playersCount = Number(data.playersCount) || 42;
-            state.scheduleTypes =
-              Array.isArray(data.scheduleTypes) && data.scheduleTypes.length
-                ? data.scheduleTypes
-                : ["Turnamen", "Latihan", "Agenda 2027"];
-            state.schedules = Array.isArray(data.schedules)
-              ? data.schedules
-              : [];
-            state.coaches = Array.isArray(data.coaches) ? data.coaches : [];
-            state.gallery = Array.isArray(data.gallery) ? data.gallery : [];
-            state.sponsors = Array.isArray(data.sponsors) ? data.sponsors : [];
-            state.merch = Array.isArray(data.merch) ? data.merch : [];
-            state.achievements = Array.isArray(data.achievements)
-              ? data.achievements
-              : [];
-            state.messages = Array.isArray(data.messages) ? data.messages : [];
-            renderScheduleTypeUI();
-            renderAdminAll();
-          });
+          return whenFirebaseReady()
+            .then(function (fb) {
+              return fb.fetchAdminData();
+            })
+            .then(function (data) {
+              applyLoadedData(data);
+              renderScheduleTypeUI();
+              renderAdminAll();
+            });
         }
 
         // ==================== PARALLAX & SCROLL REVEAL ====================
@@ -5685,15 +5640,24 @@
           reader.onload = function (evt) {
             var img = new Image();
             img.onload = function () {
-              var scale = img.width > maxWidth ? maxWidth / img.width : 1;
-              var w = Math.round(img.width * scale);
-              var h = Math.round(img.height * scale);
-              var canvas = document.createElement("canvas");
-              canvas.width = w;
-              canvas.height = h;
-              var ctx = canvas.getContext("2d");
-              ctx.drawImage(img, 0, 0, w, h);
-              callback(canvas.toDataURL("image/jpeg", quality));
+              var currentMax = maxWidth;
+              var currentQuality = quality;
+              var out = "";
+              for (var attempt = 0; attempt < 4; attempt++) {
+                var scale = img.width > currentMax ? currentMax / img.width : 1;
+                var w = Math.max(1, Math.round(img.width * scale));
+                var h = Math.max(1, Math.round(img.height * scale));
+                var canvas = document.createElement("canvas");
+                canvas.width = w;
+                canvas.height = h;
+                var ctx = canvas.getContext("2d");
+                ctx.drawImage(img, 0, 0, w, h);
+                out = canvas.toDataURL("image/jpeg", currentQuality);
+                if (out.length <= 230000) break;
+                currentQuality = Math.max(0.45, currentQuality - 0.14);
+                currentMax = Math.round(currentMax * 0.78);
+              }
+              callback(out);
             };
             img.src = evt.target.result;
           };
@@ -6627,29 +6591,32 @@
               return;
             }
 
-            apiRequest("/api/contact", {
-              method: "POST",
-              body: { name: name, contact: phone, topic: topic, message: msg },
-            })
+            whenFirebaseReady()
+              .then(function (fb) {
+                return fb.submitContactMessage({
+                  name: name,
+                  contact: phone,
+                  topic: topic,
+                  message: msg,
+                });
+              })
               .then(function () {
                 fb.className = "form-feedback show success";
                 fb.textContent =
                   "Terima kasih, " +
                   name +
-                  ". Pesan Anda telah tersimpan aman di database dan akan segera ditindaklanjuti oleh official Ghaza Academy.";
+                  ". Pesan Anda telah tersimpan aman di Firebase dan akan segera ditindaklanjuti oleh official Ghaza Academy.";
                 e.target.reset();
               })
               .catch(function (err) {
                 fb.className = "form-feedback show error";
-                fb.textContent = err.message;
+                fb.textContent = err.message || "Gagal mengirim pesan.";
               });
           });
 
         // ==================== ADMIN AUTH, URL ROUTING (/admin) & REAL-TIME NOTIF ====================
         var publicView = document.getElementById("publicView");
         var adminView = document.getElementById("adminView");
-        var loginForm = document.getElementById("adminLoginForm");
-        var setupForm = document.getElementById("adminSetupForm");
 
         function isAdminRoute() {
           return window.location.pathname.replace(/\/+$/, "") === "/admin";
@@ -6801,77 +6768,19 @@
         }
 
         function stopAdminNotificationStream() {
-          if (notifReconnectTimer) {
-            clearTimeout(notifReconnectTimer);
-            notifReconnectTimer = null;
-          }
-          if (notifAbortCtrl) {
-            notifAbortCtrl.abort();
-            notifAbortCtrl = null;
+          if (typeof notifUnsubscribe === "function") {
+            notifUnsubscribe();
+            notifUnsubscribe = null;
           }
         }
 
         function startAdminNotificationStream() {
           stopAdminNotificationStream();
-          if (!adminToken || typeof AbortController === "undefined") return;
-
-          notifAbortCtrl = new AbortController();
-          var signal = notifAbortCtrl.signal;
-
-          fetch("/api/admin/notifications/stream", {
-            method: "GET",
-            headers: { Authorization: "Bearer " + adminToken },
-            signal: signal,
-          })
-            .then(function (res) {
-              if (!res.ok || !res.body) {
-                throw new Error("Stream unavailable");
-              }
-              var reader = res.body.getReader();
-              var decoder = new TextDecoder();
-              var buffer = "";
-              var currentEvent = "";
-
-              function processChunk(text) {
-                buffer += text;
-                var lines = buffer.split(/\r?\n/);
-                buffer = lines.pop() || "";
-                lines.forEach(function (line) {
-                  if (line.indexOf("event:") === 0) {
-                    currentEvent = line.slice(6).trim();
-                  } else if (line.indexOf("data:") === 0) {
-                    var rawData = line.slice(5).trim();
-                    if (currentEvent === "new-message" && rawData) {
-                      try {
-                        handleIncomingAdminMessage(JSON.parse(rawData));
-                      } catch (e) {}
-                    }
-                  } else if (line === "") {
-                    currentEvent = "";
-                  }
-                });
-              }
-
-              function pump() {
-                return reader.read().then(function (result) {
-                  if (result.done) {
-                    if (adminToken && !signal.aborted) {
-                      notifReconnectTimer = setTimeout(startAdminNotificationStream, 4000);
-                    }
-                    return;
-                  }
-                  processChunk(decoder.decode(result.value, { stream: true }));
-                  return pump();
-                });
-              }
-
-              return pump();
-            })
-            .catch(function () {
-              if (adminToken && !signal.aborted) {
-                notifReconnectTimer = setTimeout(startAdminNotificationStream, 4000);
-              }
+          whenFirebaseReady().then(function (fb) {
+            notifUnsubscribe = fb.subscribeAdminMessages(function (newMsg) {
+              handleIncomingAdminMessage(newMsg);
             });
+          });
         }
 
         function showAdminView(skipHistory) {
@@ -6888,8 +6797,8 @@
             .then(function () {
               startAdminNotificationStream();
             })
-            .catch(function () {
-              adminToken = "";
+            .catch(function (err) {
+              showAdminError(err);
               showPublicView(true);
             });
           window.scrollTo({ top: 0, behavior: "smooth" });
@@ -6910,52 +6819,46 @@
           window.scrollTo({ top: 0, behavior: "smooth" });
         }
 
-        function openAuthModalForMode(mode) {
-          state.authMode = mode;
-          document.getElementById("loginErrorBox").className =
-            "form-feedback error";
-          document.getElementById("setupErrorBox").className =
-            "form-feedback error";
-          if (mode === "unclaimed") {
-            document.getElementById("loginModalTitle").textContent =
-              "Setup Password Admin";
-            document.getElementById("authModalDesc").textContent =
-              "Belum ada password admin yang dikonfigurasi. Buat password admin pertama kali untuk mengunci Portal Admin di database SQLite.";
-            loginForm.classList.add("hidden-view");
-            setupForm.classList.remove("hidden-view");
-            setupForm.reset();
+        function openAuthModal(errorMessage) {
+          var errBox = document.getElementById("loginErrorBox");
+          if (errorMessage) {
+            errBox.className = "form-feedback error show";
+            errBox.textContent = errorMessage;
           } else {
-            document.getElementById("loginModalTitle").textContent =
-              "Masuk Portal Admin";
-            document.getElementById("authModalDesc").textContent =
-              "Autentikasi server diperlukan untuk mengelola jadwal, pelatih, galeri, dan katalog merchandise Ghaza Academy.";
-            setupForm.classList.add("hidden-view");
-            loginForm.classList.remove("hidden-view");
-            loginForm.reset();
+            errBox.className = "form-feedback error";
+            errBox.textContent = "";
           }
           openModal("adminLoginModal");
         }
 
         function openAdminRoute(skipHistory) {
           closeMobileDrawer();
-          apiRequest("/api/admin/auth-status")
+          whenFirebaseReady()
+            .then(function (fb) {
+              return fb.getAuthStatus();
+            })
             .then(function (status) {
-              if (status.authenticated && adminToken) {
+              if (status.authenticated && status.isAdmin) {
+                state.adminEmail = status.email || "";
                 showAdminView(skipHistory);
+              } else if (status.authenticated && !status.isAdmin) {
+                openAuthModal(
+                  (status.email || "Akun Google ini") +
+                    " belum terdaftar sebagai Admin Ghaza Academy.",
+                );
               } else {
-                adminToken = "";
-                openAuthModalForMode(status.mode);
+                openAuthModal("");
               }
             })
             .catch(function () {
-              openAuthModalForMode("env");
+              openAuthModal("");
             });
         }
 
         window.addEventListener("popstate", function () {
           if (isAdminRoute()) {
             openAdminRoute(true);
-          } else if (!publicView.classList.contains("hidden-view") === false) {
+          } else if (publicView.classList.contains("hidden-view")) {
             showPublicView(true);
           }
         });
@@ -6966,7 +6869,8 @@
             if (!("Notification" in window)) {
               showToast({
                 title: "Browser Tidak Mendukung",
-                message: "Perangkat atau browser ini belum mendukung notifikasi native.",
+                message:
+                  "Perangkat atau browser ini belum mendukung notifikasi native.",
                 variant: "danger",
               });
               return;
@@ -6987,7 +6891,8 @@
             if (Notification.permission === "denied") {
               showToast({
                 title: "Izin Notifikasi Diblokir",
-                message: "Aktifkan izin notifikasi di pengaturan browser untuk situs ini.",
+                message:
+                  "Aktifkan izin notifikasi di pengaturan browser untuk situs ini.",
                 variant: "danger",
               });
               syncDeviceNotifBtn();
@@ -7003,7 +6908,8 @@
                 );
                 showToast({
                   title: "Notifikasi Diaktifkan",
-                  message: "Pesan masuk baru akan langsung muncul di perangkat Anda.",
+                  message:
+                    "Pesan masuk baru akan langsung muncul di perangkat Anda.",
                   variant: "success",
                 });
               } else {
@@ -7028,53 +6934,84 @@
             showPublicView(false);
           });
 
-        loginForm.addEventListener("submit", function (e) {
-          e.preventDefault();
-          var password = document.getElementById("adminPasswordInput").value;
-          var errBox = document.getElementById("loginErrorBox");
-          apiRequest("/api/admin/login", {
-            method: "POST",
-            body: { password: password },
-          })
-            .then(function (res) {
-              adminToken = res.token;
-              loginForm.reset();
-              closeModal("adminLoginModal");
-              showAdminView(false);
-            })
-            .catch(function (err) {
-              errBox.className = "form-feedback error show";
-              errBox.textContent = err.message;
-            });
-        });
+        document
+          .getElementById("googleAdminLoginBtn")
+          .addEventListener("click", function () {
+            var btn = document.getElementById("googleAdminLoginBtn");
+            var errBox = document.getElementById("loginErrorBox");
+            errBox.className = "form-feedback error";
+            btn.disabled = true;
+            btn.textContent = "Menghubungkan ke Google...";
+            whenFirebaseReady()
+              .then(function (fb) {
+                return fb.signInAdminWithGoogle();
+              })
+              .then(function (res) {
+                state.adminEmail = res.email || "";
+                closeModal("adminLoginModal");
+                showAdminView(false);
+                showToast({
+                  title: "Login Admin Berhasil",
+                  message: "Masuk sebagai " + (res.email || "Admin"),
+                  variant: "success",
+                });
+              })
+              .catch(function (err) {
+                errBox.className = "form-feedback error show";
+                errBox.textContent =
+                  err && err.message ? err.message : "Gagal login dengan Google.";
+              })
+              .finally(function () {
+                btn.disabled = false;
+                btn.textContent = "Masuk dengan Akun Google Admin";
+              });
+          });
 
-        setupForm.addEventListener("submit", function (e) {
-          e.preventDefault();
-          var password = document.getElementById("setupPasswordInput").value;
-          var confirmPassword =
-            document.getElementById("setupConfirmInput").value;
-          var errBox = document.getElementById("setupErrorBox");
-          apiRequest("/api/admin/setup", {
-            method: "POST",
-            body: { password: password, confirmPassword: confirmPassword },
-          })
-            .then(function (res) {
-              adminToken = res.token;
-              setupForm.reset();
-              closeModal("adminLoginModal");
-              showAdminView(false);
-            })
-            .catch(function (err) {
-              errBox.className = "form-feedback error show";
-              errBox.textContent = err.message;
-            });
-        });
+        document
+          .getElementById("seedFirestoreBtn")
+          .addEventListener("click", function () {
+            var btn = document.getElementById("seedFirestoreBtn");
+            btn.disabled = true;
+            btn.textContent = "Menyimpan ke Firestore...";
+            whenFirebaseReady()
+              .then(function (fb) {
+                return fb.seedDefaultAcademyData();
+              })
+              .then(function () {
+                return fetchAdminData();
+              })
+              .then(function () {
+                renderPublicAchievements();
+                renderPublicCoaches();
+                renderPublicGallery();
+                renderPublicSchedules();
+                renderPublicMerch();
+                renderPublicSponsors();
+                showToast({
+                  title: "Data Bawaan Tersimpan",
+                  message:
+                    "Seluruh data awal akademi telah masuk ke Cloud Firestore.",
+                  variant: "success",
+                });
+              })
+              .catch(showAdminError)
+              .finally(function () {
+                btn.disabled = false;
+                btn.textContent = "Simpan Data Bawaan ke Firestore";
+              });
+          });
 
         document
           .getElementById("adminLogoutBtn")
           .addEventListener("click", function () {
-            adminToken = "";
-            showPublicView(false);
+            whenFirebaseReady()
+              .then(function (fb) {
+                return fb.signOutAdmin();
+              })
+              .finally(function () {
+                state.adminEmail = "";
+                showPublicView(false);
+              });
           });
 
         // Admin Tab Switching
@@ -7109,16 +7046,17 @@
           .getElementById("incPlayerBtn")
           .addEventListener("click", function () {
             var next = state.playersCount + 1;
-            apiRequest("/api/admin/players", {
-              method: "PATCH",
-              body: { playersCount: next },
-            })
+            whenFirebaseReady()
+              .then(function (fb) {
+                return fb.updatePlayersCount(next);
+              })
               .then(function (d) {
                 state.playersCount = d.playersCount;
                 renderAdminStats();
                 showToast({
                   title: "Statistik Diperbarui",
-                  message: "Jumlah pemain aktif kini " + d.playersCount + " atlet.",
+                  message:
+                    "Jumlah pemain aktif kini " + d.playersCount + " atlet.",
                   variant: "success",
                 });
               })
@@ -7129,16 +7067,17 @@
           .getElementById("decPlayerBtn")
           .addEventListener("click", function () {
             var next = Math.max(0, state.playersCount - 1);
-            apiRequest("/api/admin/players", {
-              method: "PATCH",
-              body: { playersCount: next },
-            })
+            whenFirebaseReady()
+              .then(function (fb) {
+                return fb.updatePlayersCount(next);
+              })
               .then(function (d) {
                 state.playersCount = d.playersCount;
                 renderAdminStats();
                 showToast({
                   title: "Statistik Diperbarui",
-                  message: "Jumlah pemain aktif kini " + d.playersCount + " atlet.",
+                  message:
+                    "Jumlah pemain aktif kini " + d.playersCount + " atlet.",
                   variant: "success",
                 });
               })
@@ -7308,10 +7247,10 @@
               confirmLabel: "Hapus " + ids.length + " Jadwal",
             }).then(function (ok) {
               if (!ok) return;
-              apiRequest("/api/admin/schedules/bulk-delete", {
-                method: "POST",
-                body: { ids: ids },
-              })
+              whenFirebaseReady()
+                .then(function (fb) {
+                  return fb.bulkDeleteSchedules(ids);
+                })
                 .then(function (res) {
                   state.selectedScheduleIds = [];
                   return fetchAdminData().then(function () {
@@ -7340,10 +7279,10 @@
               );
               return;
             }
-            apiRequest("/api/admin/schedule-types", {
-              method: "POST",
-              body: { type: raw },
-            })
+            whenFirebaseReady()
+              .then(function (fb) {
+                return fb.addScheduleType(raw);
+              })
               .then(function (res) {
                 inp.value = "";
                 if (Array.isArray(res.scheduleTypes)) {
@@ -7398,17 +7337,10 @@
               status: document.getElementById("schedStatus").value,
             };
 
-            var req = editId
-              ? apiRequest(
-                  "/api/admin/schedules/" + encodeURIComponent(editId),
-                  { method: "PUT", body: payload },
-                )
-              : apiRequest("/api/admin/schedules", {
-                  method: "POST",
-                  body: payload,
-                });
-
-            req
+            whenFirebaseReady()
+              .then(function (fb) {
+                return fb.saveSchedule(editId || null, payload);
+              })
               .then(function () {
                 resetScheduleForm();
                 return fetchAdminData();
@@ -7480,10 +7412,10 @@
                 confirmLabel: "Ya, Hapus",
               }).then(function (ok) {
                 if (!ok) return;
-                apiRequest(
-                  "/api/admin/schedules/" + encodeURIComponent(delId),
-                  { method: "DELETE" },
-                )
+                whenFirebaseReady()
+                  .then(function (fb) {
+                    return fb.deleteSchedule(delId);
+                  })
                   .then(function () {
                     return fetchAdminData();
                   })
@@ -7672,17 +7604,10 @@
               image: dataImg || urlImg || "",
             };
 
-            var req = editId
-              ? apiRequest("/api/admin/merch/" + encodeURIComponent(editId), {
-                  method: "PUT",
-                  body: payload,
-                })
-              : apiRequest("/api/admin/merch", {
-                  method: "POST",
-                  body: payload,
-                });
-
-            req
+            whenFirebaseReady()
+              .then(function (fb) {
+                return fb.saveMerch(editId || null, payload);
+              })
               .then(function () {
                 resetMerchForm();
                 return fetchAdminData();
@@ -7746,9 +7671,10 @@
                 confirmLabel: "Ya, Hapus",
               }).then(function (ok) {
                 if (!ok) return;
-                apiRequest("/api/admin/merch/" + encodeURIComponent(delId), {
-                  method: "DELETE",
-                })
+                whenFirebaseReady()
+                  .then(function (fb) {
+                    return fb.deleteMerch(delId);
+                  })
                   .then(function () {
                     return fetchAdminData();
                   })
@@ -7892,17 +7818,10 @@
               bio: document.getElementById("coachBio").value.trim(),
               photo: document.getElementById("coachPhotoData").value || "",
             };
-            var req = editId
-              ? apiRequest("/api/admin/coaches/" + encodeURIComponent(editId), {
-                  method: "PUT",
-                  body: payload,
-                })
-              : apiRequest("/api/admin/coaches", {
-                  method: "POST",
-                  body: payload,
-                });
-
-            req
+            whenFirebaseReady()
+              .then(function (fb) {
+                return fb.saveCoach(editId || null, payload);
+              })
               .then(function () {
                 resetCoachForm();
                 return fetchAdminData();
@@ -7955,9 +7874,10 @@
                 confirmLabel: "Ya, Hapus",
               }).then(function (ok) {
                 if (!ok) return;
-                apiRequest("/api/admin/coaches/" + encodeURIComponent(delId), {
-                  method: "DELETE",
-                })
+                whenFirebaseReady()
+                  .then(function (fb) {
+                    return fb.deleteCoach(delId);
+                  })
                   .then(function () {
                     return fetchAdminData();
                   })
@@ -8053,9 +7973,9 @@
             var files = Array.prototype.slice.call(e.target.files || []);
             if (!files.length) return;
             files.forEach(function (file) {
-              if (state.gallerySubphotos.length >= 15) return;
-              compressImageFile(file, 800, 0.78, function (dataUrl) {
-                if (state.gallerySubphotos.length >= 15) return;
+              if (state.gallerySubphotos.length >= 8) return;
+              compressImageFile(file, 640, 0.72, function (dataUrl) {
+                if (state.gallerySubphotos.length >= 8) return;
                 var baseName = String(file.name || "")
                   .replace(/\.[^.]+$/, "")
                   .slice(0, 80);
@@ -8083,8 +8003,8 @@
               );
               return;
             }
-            if (state.gallerySubphotos.length >= 15) {
-              showAdminError(new Error("Maksimal 15 subfoto per album."));
+            if (state.gallerySubphotos.length >= 8) {
+              showAdminError(new Error("Maksimal 8 subfoto per album."));
               return;
             }
             state.gallerySubphotos.push({
@@ -8217,17 +8137,10 @@
               subphotos: state.gallerySubphotos.slice(),
             };
 
-            var req = editId
-              ? apiRequest("/api/admin/gallery/" + encodeURIComponent(editId), {
-                  method: "PUT",
-                  body: payload,
-                })
-              : apiRequest("/api/admin/gallery", {
-                  method: "POST",
-                  body: payload,
-                });
-
-            req
+            whenFirebaseReady()
+              .then(function (fb) {
+                return fb.saveGallery(editId || null, payload);
+              })
               .then(function () {
                 resetGalleryForm();
                 return fetchAdminData();
@@ -8289,9 +8202,10 @@
                 confirmLabel: "Ya, Hapus",
               }).then(function (ok) {
                 if (!ok) return;
-                apiRequest("/api/admin/gallery/" + encodeURIComponent(delId), {
-                  method: "DELETE",
-                })
+                whenFirebaseReady()
+                  .then(function (fb) {
+                    return fb.deleteGallery(delId);
+                  })
                   .then(function () {
                     return fetchAdminData();
                   })
@@ -8456,17 +8370,10 @@
               website: document.getElementById("sponsorWebsite").value.trim(),
             };
 
-            var req = editId
-              ? apiRequest(
-                  "/api/admin/sponsors/" + encodeURIComponent(editId),
-                  { method: "PUT", body: payload },
-                )
-              : apiRequest("/api/admin/sponsors", {
-                  method: "POST",
-                  body: payload,
-                });
-
-            req
+            whenFirebaseReady()
+              .then(function (fb) {
+                return fb.saveSponsor(editId || null, payload);
+              })
               .then(function () {
                 resetSponsorForm();
                 return fetchAdminData();
@@ -8523,9 +8430,10 @@
                 confirmLabel: "Ya, Hapus",
               }).then(function (ok) {
                 if (!ok) return;
-                apiRequest("/api/admin/sponsors/" + encodeURIComponent(delId), {
-                  method: "DELETE",
-                })
+                whenFirebaseReady()
+                  .then(function (fb) {
+                    return fb.deleteSponsor(delId);
+                  })
                   .then(function () {
                     return fetchAdminData();
                   })
@@ -8613,9 +8521,10 @@
               confirmLabel: "Ya, Hapus",
             }).then(function (ok) {
               if (!ok) return;
-              apiRequest("/api/admin/messages/" + encodeURIComponent(id), {
-                method: "DELETE",
-              })
+              whenFirebaseReady()
+                .then(function (fb) {
+                  return fb.deleteMessage(id);
+                })
                 .then(function () {
                   return fetchAdminData();
                 })
@@ -8783,17 +8692,10 @@
               image: dataVal || urlVal || "",
             };
 
-            var req = editId
-              ? apiRequest(
-                  "/api/admin/achievements/" + encodeURIComponent(editId),
-                  { method: "PUT", body: payload },
-                )
-              : apiRequest("/api/admin/achievements", {
-                  method: "POST",
-                  body: payload,
-                });
-
-            req
+            whenFirebaseReady()
+              .then(function (fb) {
+                return fb.saveAchievement(editId || null, payload);
+              })
               .then(function () {
                 resetAchievementForm();
                 return fetchAdminData();
@@ -8853,10 +8755,10 @@
                 confirmLabel: "Ya, Hapus",
               }).then(function (ok) {
                 if (!ok) return;
-                apiRequest(
-                  "/api/admin/achievements/" + encodeURIComponent(delId),
-                  { method: "DELETE" },
-                )
+                whenFirebaseReady()
+                  .then(function (fb) {
+                    return fb.deleteAchievement(delId);
+                  })
                   .then(function () {
                     return fetchAdminData();
                   })
@@ -8876,6 +8778,10 @@
           });
 
         function renderAdminAll() {
+          var seedBanner = document.getElementById("adminSeedBanner");
+          if (seedBanner) {
+            seedBanner.classList.toggle("hidden-view", Boolean(state.seeded));
+          }
           renderAdminStats();
           renderAdminSchedules();
           renderAdminCoaches();

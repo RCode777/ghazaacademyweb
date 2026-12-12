@@ -1,0 +1,305 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ==================== PRIMITIVES & HELPERS ====================
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        request.auth.token.email == 'systemsupport46@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidPublicSettings(data) {
+      return data.keys().hasAll(['playersCount', 'scheduleTypes', 'seeded', 'updatedAt'])
+        && data.keys().hasOnly(['playersCount', 'scheduleTypes', 'seeded', 'updatedAt'])
+        && data.playersCount is int && data.playersCount >= 0 && data.playersCount <= 9999
+        && data.scheduleTypes is list && data.scheduleTypes.size() >= 1 && data.scheduleTypes.size() <= 20
+        && data.scheduleTypes[0] is string && data.scheduleTypes[0].size() >= 2 && data.scheduleTypes[0].size() <= 40
+        && data.seeded is bool
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSchedule(data) {
+      return data.keys().hasAll(['date', 'title', 'type', 'venue', 'category', 'status', 'sortOrder', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['date', 'title', 'type', 'venue', 'category', 'status', 'sortOrder', 'createdAt', 'updatedAt'])
+        && data.date is string && data.date.size() >= 3 && data.date.size() <= 80
+        && data.title is string && data.title.size() >= 3 && data.title.size() <= 140
+        && data.type is string && data.type.size() >= 2 && data.type.size() <= 40
+        && data.venue is string && data.venue.size() >= 3 && data.venue.size() <= 120
+        && data.category is string && data.category.size() >= 2 && data.category.size() <= 40
+        && data.status is string && data.status in ['Terjadwal', 'Berlangsung', 'Selesai']
+        && data.sortOrder is number && data.sortOrder >= 0 && data.sortOrder <= 9999
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCoach(data) {
+      return data.keys().hasAll(['name', 'role', 'bio', 'photo', 'sortOrder', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['name', 'role', 'bio', 'photo', 'sortOrder', 'createdAt', 'updatedAt'])
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 80
+        && data.role is string && data.role.size() >= 2 && data.role.size() <= 80
+        && data.bio is string && data.bio.size() >= 5 && data.bio.size() <= 320
+        && data.photo is string && data.photo.size() <= 260000
+        && data.sortOrder is number && data.sortOrder >= 0 && data.sortOrder <= 9999
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidGalleryItem(data) {
+      return data.keys().hasAll(['title', 'meta', 'image', 'type', 'subphotos', 'sortOrder', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['title', 'meta', 'image', 'type', 'subphotos', 'sortOrder', 'createdAt', 'updatedAt'])
+        && data.title is string && data.title.size() >= 3 && data.title.size() <= 120
+        && data.meta is string && data.meta.size() >= 3 && data.meta.size() <= 120
+        && data.image is string && data.image.size() <= 260000
+        && data.type is string && data.type in ['photo', 'tactical']
+        && data.subphotos is list && data.subphotos.size() <= 8
+        && (
+          data.subphotos.size() == 0 || (
+            data.subphotos[0] is map
+            && data.subphotos[0].keys().hasAll(['url', 'caption'])
+            && data.subphotos[0].keys().hasOnly(['url', 'caption'])
+            && data.subphotos[0].url is string && data.subphotos[0].url.size() >= 1 && data.subphotos[0].url.size() <= 260000
+            && data.subphotos[0].caption is string && data.subphotos[0].caption.size() <= 160
+          )
+        )
+        && data.sortOrder is number && data.sortOrder >= 0 && data.sortOrder <= 9999
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSponsor(data) {
+      return data.keys().hasAll(['name', 'tier', 'description', 'logo', 'website', 'sortOrder', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['name', 'tier', 'description', 'logo', 'website', 'sortOrder', 'createdAt', 'updatedAt'])
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 100
+        && data.tier is string && data.tier in ['Main Partner', 'Official Kit & Apparel', 'Official Partner', 'Academy Supporter']
+        && data.description is string && data.description.size() >= 5 && data.description.size() <= 320
+        && data.logo is string && data.logo.size() <= 260000
+        && data.website is string && data.website.size() <= 300
+        && data.sortOrder is number && data.sortOrder >= 0 && data.sortOrder <= 9999
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMerchItem(data) {
+      return data.keys().hasAll(['name', 'category', 'price', 'stock', 'sizes', 'visual', 'image', 'sortOrder', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['name', 'category', 'price', 'stock', 'sizes', 'visual', 'image', 'sortOrder', 'createdAt', 'updatedAt'])
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 120
+        && data.category is string && data.category in ['Jersey', 'Atribut', 'Aksesori']
+        && data.price is int && data.price >= 0 && data.price <= 50000000
+        && data.stock is int && data.stock >= 0 && data.stock <= 99999
+        && data.sizes is list && data.sizes.size() >= 1 && data.sizes.size() <= 15
+        && data.sizes[0] is string && data.sizes[0].size() >= 1 && data.sizes[0].size() <= 20
+        && data.visual is string && data.visual in ['home-jersey', 'away-kit', 'svg-jacket', 'svg-socks', 'custom-image']
+        && data.image is string && data.image.size() <= 260000
+        && data.sortOrder is number && data.sortOrder >= 0 && data.sortOrder <= 9999
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAchievement(data) {
+      return data.keys().hasAll(['year', 'title', 'category', 'description', 'image', 'sortOrder', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['year', 'title', 'category', 'description', 'image', 'sortOrder', 'createdAt', 'updatedAt'])
+        && data.year is string && data.year.size() >= 2 && data.year.size() <= 20
+        && data.title is string && data.title.size() >= 3 && data.title.size() <= 120
+        && data.category is string && data.category.size() >= 2 && data.category.size() <= 60
+        && data.description is string && data.description.size() >= 5 && data.description.size() <= 320
+        && data.image is string && data.image.size() <= 260000
+        && data.sortOrder is number && data.sortOrder >= 0 && data.sortOrder <= 9999
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMessage(data) {
+      return data.keys().hasAll(['createdLabel', 'name', 'contact', 'topic', 'message', 'createdAt'])
+        && data.keys().hasOnly(['createdLabel', 'name', 'contact', 'topic', 'message', 'createdAt'])
+        && data.createdLabel is string && data.createdLabel.size() >= 3 && data.createdLabel.size() <= 60
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 80
+        && data.contact is string && data.contact.size() >= 5 && data.contact.size() <= 100
+        && data.topic is string && data.topic in [
+          'Pendaftaran Trial Akademi',
+          'Jadwal Sparring / Uji Coba',
+          'Pengajuan Sponsorship',
+          'Pertanyaan Merchandise'
+        ]
+        && data.message is string && data.message.size() >= 8 && data.message.size() <= 1000
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAdminUser(data) {
+      return data.keys().hasAll(['email', 'createdAt'])
+        && data.keys().hasOnly(['email', 'createdAt'])
+        && data.email is string && data.email.size() >= 5 && data.email.size() <= 120
+        && data.createdAt is timestamp;
+    }
+
+    // ==================== COLLECTION RULES ====================
+
+    match /settings/{settingId} {
+      allow get: if settingId == 'public';
+      allow list: if false;
+      allow create: if isValidId(settingId)
+        && settingId == 'public'
+        && isValidPublicSettings(incoming())
+        && isAdmin()
+        && incoming().updatedAt == request.time;
+      allow update: if isValidPublicSettings(incoming())
+        && isValidId(settingId)
+        && settingId == 'public'
+        && isAdmin()
+        && incoming().diff(existing()).affectedKeys().hasOnly(['playersCount', 'scheduleTypes', 'seeded', 'updatedAt'])
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    match /schedules/{scheduleId} {
+      allow get: if isValidId(scheduleId);
+      allow list: if true;
+      allow create: if isValidId(scheduleId)
+        && isValidSchedule(incoming())
+        && isAdmin()
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidSchedule(incoming())
+        && isValidId(scheduleId)
+        && isAdmin()
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['date', 'title', 'type', 'venue', 'category', 'status', 'sortOrder', 'updatedAt']);
+      allow delete: if isValidId(scheduleId) && isAdmin();
+    }
+
+    match /coaches/{coachId} {
+      allow get: if isValidId(coachId);
+      allow list: if true;
+      allow create: if isValidId(coachId)
+        && isValidCoach(incoming())
+        && isAdmin()
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidCoach(incoming())
+        && isValidId(coachId)
+        && isAdmin()
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'role', 'bio', 'photo', 'sortOrder', 'updatedAt']);
+      allow delete: if isValidId(coachId) && isAdmin();
+    }
+
+    match /gallery/{galleryId} {
+      allow get: if isValidId(galleryId);
+      allow list: if true;
+      allow create: if isValidId(galleryId)
+        && isValidGalleryItem(incoming())
+        && isAdmin()
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidGalleryItem(incoming())
+        && isValidId(galleryId)
+        && isAdmin()
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'meta', 'image', 'type', 'subphotos', 'sortOrder', 'updatedAt']);
+      allow delete: if isValidId(galleryId) && isAdmin();
+    }
+
+    match /sponsors/{sponsorId} {
+      allow get: if isValidId(sponsorId);
+      allow list: if true;
+      allow create: if isValidId(sponsorId)
+        && isValidSponsor(incoming())
+        && isAdmin()
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidSponsor(incoming())
+        && isValidId(sponsorId)
+        && isAdmin()
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'tier', 'description', 'logo', 'website', 'sortOrder', 'updatedAt']);
+      allow delete: if isValidId(sponsorId) && isAdmin();
+    }
+
+    match /merch/{merchId} {
+      allow get: if isValidId(merchId);
+      allow list: if true;
+      allow create: if isValidId(merchId)
+        && isValidMerchItem(incoming())
+        && isAdmin()
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidMerchItem(incoming())
+        && isValidId(merchId)
+        && isAdmin()
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'category', 'price', 'stock', 'sizes', 'visual', 'image', 'sortOrder', 'updatedAt']);
+      allow delete: if isValidId(merchId) && isAdmin();
+    }
+
+    match /achievements/{achievementId} {
+      allow get: if isValidId(achievementId);
+      allow list: if true;
+      allow create: if isValidId(achievementId)
+        && isValidAchievement(incoming())
+        && isAdmin()
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidAchievement(incoming())
+        && isValidId(achievementId)
+        && isAdmin()
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['year', 'title', 'category', 'description', 'image', 'sortOrder', 'updatedAt']);
+      allow delete: if isValidId(achievementId) && isAdmin();
+    }
+
+    // PII Isolation: public can create messages only; read/list/delete strictly restricted to verified admins
+    match /messages/{messageId} {
+      allow get: if isValidId(messageId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(messageId)
+        && isValidMessage(incoming())
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(messageId) && isAdmin();
+    }
+
+    // RBAC Admins Registry
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && isVerifiedUser() && (request.auth.uid == adminId || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(adminId)
+        && isValidAdminUser(incoming())
+        && isAdmin()
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(adminId) && isAdmin() && adminId != request.auth.uid;
+    }
+  }
+}

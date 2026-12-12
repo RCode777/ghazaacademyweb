@@ -1,0 +1,390 @@
+{
+  "entities": {
+    "PublicSettings": {
+      "title": "PublicSettings",
+      "description": "Pengaturan publik akademi seperti jumlah atlet aktif, daftar jenis jadwal, dan penanda inisialisasi data.",
+      "type": "object",
+      "properties": {
+        "playersCount": {
+          "type": "number",
+          "description": "Jumlah atlet aktif terdaftar (0-9999)"
+        },
+        "scheduleTypes": {
+          "type": "array",
+          "description": "Daftar tab jenis jadwal akademi (maksimal 20 item)"
+        },
+        "seeded": {
+          "type": "boolean",
+          "description": "Menandakan data bawaan akademi sudah diinisialisasi ke Firestore"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp pembaruan terakhir"
+        }
+      },
+      "required": ["playersCount", "scheduleTypes", "seeded", "updatedAt"]
+    },
+    "Schedule": {
+      "title": "Schedule",
+      "description": "Jadwal pertandingan, latihan, atau agenda kegiatan Ghaza Futsal Academy.",
+      "type": "object",
+      "properties": {
+        "date": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 80,
+          "description": "Tanggal atau waktu pelaksanaan"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 140,
+          "description": "Nama pertandingan atau agenda"
+        },
+        "type": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 40,
+          "description": "Jenis jadwal (Turnamen, Latihan, Agenda 2027, atau kustom)"
+        },
+        "venue": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 120,
+          "description": "Lokasi atau arena pertandingan"
+        },
+        "category": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 40,
+          "description": "Kelompok usia atau kategori"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["Terjadwal", "Berlangsung", "Selesai"],
+          "description": "Status pelaksanaan jadwal"
+        },
+        "sortOrder": {
+          "type": "number",
+          "description": "Urutan tampil"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp pembuatan"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp pembaruan"
+        }
+      },
+      "required": ["date", "title", "type", "venue", "category", "status", "sortOrder", "createdAt", "updatedAt"]
+    },
+    "Coach": {
+      "title": "Coach",
+      "description": "Data jajaran pelatih dan ofisial Ghaza Futsal Academy.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "role": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "bio": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 320
+        },
+        "photo": {
+          "type": "string",
+          "maxLength": 260000
+        },
+        "sortOrder": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["name", "role", "bio", "photo", "sortOrder", "createdAt", "updatedAt"]
+    },
+    "GalleryItem": {
+      "title": "GalleryItem",
+      "description": "Album foto kegiatan atau diagram taktik galeri Ghaza Academy.",
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 120
+        },
+        "meta": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 120
+        },
+        "image": {
+          "type": "string",
+          "maxLength": 260000
+        },
+        "type": {
+          "type": "string",
+          "enum": ["photo", "tactical"]
+        },
+        "subphotos": {
+          "type": "array",
+          "description": "Daftar subfoto album (maksimal 8 foto)"
+        },
+        "sortOrder": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["title", "meta", "image", "type", "subphotos", "sortOrder", "createdAt", "updatedAt"]
+    },
+    "Sponsor": {
+      "title": "Sponsor",
+      "description": "Daftar sponsor dan mitra resmi akademi.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "tier": {
+          "type": "string",
+          "enum": ["Main Partner", "Official Kit & Apparel", "Official Partner", "Academy Supporter"]
+        },
+        "description": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 320
+        },
+        "logo": {
+          "type": "string",
+          "maxLength": 260000
+        },
+        "website": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "sortOrder": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["name", "tier", "description", "logo", "website", "sortOrder", "createdAt", "updatedAt"]
+    },
+    "MerchItem": {
+      "title": "MerchItem",
+      "description": "Katalog merchandise resmi Ghaza Academy.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "category": {
+          "type": "string",
+          "enum": ["Jersey", "Atribut", "Aksesori"]
+        },
+        "price": {
+          "type": "number"
+        },
+        "stock": {
+          "type": "number"
+        },
+        "sizes": {
+          "type": "array"
+        },
+        "visual": {
+          "type": "string",
+          "enum": ["home-jersey", "away-kit", "svg-jacket", "svg-socks", "custom-image"]
+        },
+        "image": {
+          "type": "string",
+          "maxLength": 260000
+        },
+        "sortOrder": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["name", "category", "price", "stock", "sizes", "visual", "image", "sortOrder", "createdAt", "updatedAt"]
+    },
+    "Achievement": {
+      "title": "Achievement",
+      "description": "Catatan prestasi dan koleksi trophy Ghaza Academy.",
+      "type": "object",
+      "properties": {
+        "year": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 20
+        },
+        "title": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 120
+        },
+        "category": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 60
+        },
+        "description": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 320
+        },
+        "image": {
+          "type": "string",
+          "maxLength": 260000
+        },
+        "sortOrder": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["year", "title", "category", "description", "image", "sortOrder", "createdAt", "updatedAt"]
+    },
+    "ContactMessage": {
+      "title": "ContactMessage",
+      "description": "Pesan masuk dan pendaftaran trial dari pengunjung website (data PII privat hanya untuk admin).",
+      "type": "object",
+      "properties": {
+        "createdLabel": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 60
+        },
+        "name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "contact": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 100
+        },
+        "topic": {
+          "type": "string",
+          "enum": [
+            "Pendaftaran Trial Akademi",
+            "Jadwal Sparring / Uji Coba",
+            "Pengajuan Sponsorship",
+            "Pertanyaan Merchandise"
+          ]
+        },
+        "message": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 1000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["createdLabel", "name", "contact", "topic", "message", "createdAt"]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Daftar UID akun admin resmi yang diizinkan mengelola database.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 120
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["email", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/PublicSettings" },
+      "description": "Pengaturan publik akademi pada dokumen /settings/public"
+    },
+    "/schedules/{scheduleId}": {
+      "schema": { "$ref": "#/entities/Schedule" },
+      "description": "Koleksi jadwal pertandingan, latihan, dan agenda akademi"
+    },
+    "/coaches/{coachId}": {
+      "schema": { "$ref": "#/entities/Coach" },
+      "description": "Koleksi jajaran pelatih dan ofisial"
+    },
+    "/gallery/{galleryId}": {
+      "schema": { "$ref": "#/entities/GalleryItem" },
+      "description": "Koleksi album foto dan diagram taktik galeri"
+    },
+    "/sponsors/{sponsorId}": {
+      "schema": { "$ref": "#/entities/Sponsor" },
+      "description": "Koleksi sponsor dan mitra resmi akademi"
+    },
+    "/merch/{merchId}": {
+      "schema": { "$ref": "#/entities/MerchItem" },
+      "description": "Koleksi produk merchandise resmi"
+    },
+    "/achievements/{achievementId}": {
+      "schema": { "$ref": "#/entities/Achievement" },
+      "description": "Koleksi prestasi dan trophy akademi"
+    },
+    "/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ContactMessage" },
+      "description": "Koleksi pesan masuk formulir kontak (PII, hanya dapat dibaca/dihapus admin)"
+    },
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Koleksi akun admin resmi berdasarkan Firebase Auth UID"
+    }
+  }
+}
