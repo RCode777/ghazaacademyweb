@@ -862,6 +862,20 @@ app.set('trust proxy', 1);
 app.disable('x-powered-by');
 app.use(express.json({ limit: '12mb' }));
 
+// Authenticated Admin SSE Notification Subscribers
+const adminNotificationClients = new Set<express.Response>();
+
+function broadcastAdminNotification(eventName: string, payload: unknown): void {
+  const frame = `event: ${eventName}\ndata: ${JSON.stringify(payload)}\n\n`;
+  for (const clientRes of adminNotificationClients) {
+    try {
+      clientRes.write(frame);
+    } catch {
+      adminNotificationClients.delete(clientRes);
+    }
+  }
+}
+
 app.use((_req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
@@ -906,6 +920,15 @@ app.post('/api/contact', (req, res) => {
   db.prepare(
     'INSERT INTO messages (id, created_at, name, contact, topic, message) VALUES (?, ?, ?, ?, ?, ?)'
   ).run(id, stamp, name, contact, topic, message);
+
+  broadcastAdminNotification('new-message', {
+    id,
+    createdAt: stamp,
+    name,
+    contact,
+    topic,
+    message
+  });
 
   res.status(201).json({ ok: true, id });
 });
@@ -991,6 +1014,31 @@ app.get('/api/admin/data', requireAdmin, (_req, res) => {
   res.json({ ...publicData, messages });
 });
 
+// Protected Real-Time Admin Notification Stream (SSE over authenticated fetch)
+app.get('/api/admin/notifications/stream', requireAdmin, (req, res) => {
+  res.setHeader('Content-Type', 'text/event-stream');
+  res.setHeader('Cache-Control', 'no-cache, no-transform');
+  res.setHeader('Connection', 'keep-alive');
+  res.setHeader('X-Accel-Buffering', 'no');
+  res.flushHeaders();
+  res.write(': connected\n\n');
+
+  adminNotificationClients.add(res);
+  const keepAlive = setInterval(() => {
+    try {
+      res.write(': ping\n\n');
+    } catch {
+      clearInterval(keepAlive);
+      adminNotificationClients.delete(res);
+    }
+  }, 25000);
+
+  req.on('close', () => {
+    clearInterval(keepAlive);
+    adminNotificationClients.delete(res);
+  });
+});
+
 // Protected Players Count Update
 app.patch('/api/admin/players', requireAdmin, (req, res) => {
   const count = Number(req.body?.playersCount);
@@ -1068,6 +1116,35 @@ app.put('/api/admin/schedules/:id', requireAdmin, (req, res) => {
   }
   registerScheduleType(type);
   res.json({ id, date, title, type, venue, category, status });
+});
+
+app.post('/api/admin/schedules/bulk-delete', requireAdmin, (req, res) => {
+  const rawIds: unknown[] = Array.isArray(req.body?.ids) ? req.body.ids : [];
+  const cleanIds: string[] = [];
+  for (const item of rawIds) {
+    const valid = validateId(item);
+    if (valid && !cleanIds.includes(valid)) {
+      cleanIds.push(valid);
+    }
+    if (cleanIds.length >= 100) break;
+  }
+
+  if (cleanIds.length === 0) {
+    res.status(400).json({ error: 'Pilih minimal satu jadwal untuk dihapus.' });
+    return;
+  }
+
+  const delStmt = db.prepare('DELETE FROM schedules WHERE id = ?');
+  let deletedCount = 0;
+  const tx = db.transaction(() => {
+    for (const id of cleanIds) {
+      const info = delStmt.run(id);
+      deletedCount += info.changes;
+    }
+  });
+  tx();
+
+  res.json({ ok: true, deletedCount });
 });
 
 app.delete('/api/admin/schedules/:id', requireAdmin, (req, res) => {
@@ -1397,12 +1474,6 @@ app.delete('/api/admin/messages/:id', requireAdmin, (req, res) => {
     return;
   }
   db.prepare('DELETE FROM messages WHERE id = ?').run(id);
-  res.json({ ok: true });
-});
-
-// Reset Default Content (preserves admin password hash)
-app.post('/api/admin/reset', requireAdmin, (_req, res) => {
-  seedInitialData(true);
   res.json({ ok: true });
 });
 
